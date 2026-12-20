@@ -3,3 +3,7 @@
 .build
 plugins-*.ini
 local.build-config
+build
+artifact
+.env
+.amxb-cache
