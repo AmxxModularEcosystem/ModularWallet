@@ -15,6 +15,7 @@ stock const MWALLET_CURRENCY_DEFAULT_FORMAT[] = "%.0f";
 // #define MWALLET_CURRENCY_MAX_TITLE_LEN 64
 #define MWALLET_CURRENCY_MAX_FORMAT_LEN 16
 #define MWALLET_CURRENCY_MAX_FORMAT_OUT_LEN 64
+#define MWALLET_CURRENCY_MAX_ROUND_PRECISION 6
 #define MWALLET_CALLBACK_MAX_LEN 64
 #define MWALLET_AMOUNT_STR_AMOUNT_MAX_LEN 32
 
@@ -250,6 +251,22 @@ stock MWallet_Currency_Fmt(const T_Currency:iCurrency, const Float:fAmount) {
  * @noreturn
  */
 native MWallet_Currency_OverrideFormat(const sCurrencyName[], const sFormat[]);
+
+/**
+ * Устанавливает политику округления количества валюты.
+ *
+ * @param iCurrency        Хендлер валюты.
+ * @param iPrecision       Количество знаков после запятой (0..MWALLET_CURRENCY_MAX_ROUND_PRECISION).
+ * @param iRoundingMethod  Метод округления: floatround_round, floatround_floor,
+ *                         floatround_ceil или floatround_tozero.
+ *
+ * @note Округление применяется к количествам валюты в Format, Get, Set, IsEnough,
+ *       Credit и Debit, а также к значениям, передаваемым в обработчики событий.
+ * @note По умолчанию округление отключено, и поведение валюты не меняется.
+ *
+ * @return true, если политика установлена, иначе false.
+ */
+native bool:MWallet_Currency_SetRounding(const T_Currency:iCurrency, const iPrecision, floatround_method:iRoundingMethod);
 
 /**
  * Получает актуальное количество валюты.

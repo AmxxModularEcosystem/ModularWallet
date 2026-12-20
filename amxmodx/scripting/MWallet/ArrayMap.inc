@@ -87,6 +87,9 @@ stock ArrayMapGetIndex(AM[ArrayMap], const Key[]){
 #define ArrayMapGetArray(%1,%2,%3) \
     ArrayMapGetiArray(%1, ArrayMapGetIndex(%1, %2), %3)
 
+#define ArrayMapSetiArray(%1,%2,%3) \
+    ArraySetArray(%1[AM_Arr], _:(%2), %3)
+
 #define ArrayMapSetArray(%1,%2,%3) \
     ArraySetArray(%1[AM_Arr], ArrayMapGetIndex(%1, %2), %3)
     

@@ -15,6 +15,10 @@ enum _:S_Currency {
     Currency_Name[MWALLET_CURRENCY_MAX_NAME_LEN],
     Currency_FormatRule[MWALLET_CURRENCY_MAX_FORMAT_LEN],
     T_Events:Currency_Events,
+    bool:Currency_RoundingEnabled,
+    Currency_RoundingPrecision,
+    floatround_method:Currency_RoundingMethod,
+    Float:Currency_RoundingScale,
 }
 
 // Как-то добавить названия валют для отображения
@@ -52,6 +56,69 @@ Currency_GetById(const T_Currency:iCurrency, Currency[S_Currency]) {
     ArrayMapGetiArray(gCurrencies, iCurrency, Currency);
 }
 
+stock Float:Currency_NormalizeAmount(const Currency[S_Currency], const Float:fAmount) {
+    if (!Currency[Currency_RoundingEnabled]) {
+        return fAmount;
+    }
+
+    if (Currency[Currency_RoundingPrecision] == 0) {
+        return float(floatround(fAmount, Currency[Currency_RoundingMethod]));
+    }
+
+    new Float:fScale = Currency[Currency_RoundingScale];
+    new Float:fScaled = floatmul(fAmount, fScale);
+
+    // Avoid losing a precision tick when the value is already rounded
+    // but its float representation is slightly below/above the integer.
+    new Float:fNearest = float(floatround(fScaled, floatround_round));
+    new Float:fDifference = floatabs(floatsub(fScaled, fNearest));
+    new Float:fTolerance = floatmul(floatabs(fScaled), 0.0000002);
+    if (fTolerance < 0.0000002) {
+        fTolerance = 0.0000002;
+    }
+
+    if (fDifference <= fTolerance) {
+        return floatdiv(fNearest, fScale);
+    }
+
+    return floatdiv(
+        float(floatround(fScaled, Currency[Currency_RoundingMethod])),
+        fScale
+    );
+}
+
+stock bool:Currency_SetRounding(
+    const T_Currency:iCurrency,
+    const iPrecision,
+    const floatround_method:iMethod
+) {
+    if (iPrecision < 0 || iPrecision > MWALLET_CURRENCY_MAX_ROUND_PRECISION) {
+        log_error(0, "Invalid rounding precision (%d). Must be between 0 and %d.", iPrecision, MWALLET_CURRENCY_MAX_ROUND_PRECISION);
+        return false;
+    }
+
+    if (_:iMethod < _:floatround_round || _:iMethod > _:floatround_tozero) {
+        log_error(0, "Invalid rounding method (%d).", _:iMethod);
+        return false;
+    }
+
+    new Currency[S_Currency];
+    Currency_GetById(iCurrency, Currency);
+
+    Currency[Currency_RoundingEnabled] = true;
+    Currency[Currency_RoundingPrecision] = iPrecision;
+    Currency[Currency_RoundingMethod] = iMethod;
+
+    new Float:fScale = 1.0;
+    for (new i = 0; i < iPrecision; ++i) {
+        fScale = floatmul(fScale, 10.0);
+    }
+    Currency[Currency_RoundingScale] = fScale;
+
+    ArrayMapSetiArray(gCurrencies, iCurrency, Currency);
+    return true;
+}
+
 Currency_Count() {
     return ArrayMapSize(gCurrencies);
 }
@@ -62,6 +129,10 @@ T_Currency:Currency_Create(const sName[], const sFormat[] = "") {
     copy(Currency[Currency_Name], charsmax(Currency[Currency_Name]), sName);
     copy(Currency[Currency_FormatRule], charsmax(Currency[Currency_FormatRule]), sFormat[0] ? sFormat : MWALLET_CURRENCY_DEFAULT_FORMAT);
     Currency[Currency_Events] = Events_Init(E_CurrencyEvents);
+    Currency[Currency_RoundingEnabled] = false;
+    Currency[Currency_RoundingPrecision] = 0;
+    Currency[Currency_RoundingMethod] = floatround_round;
+    Currency[Currency_RoundingScale] = 1.0;
 
     new T_Currency:iCurrency = T_Currency:ArrayMapPushArray(gCurrencies, Currency, Currency[Currency_Name]);
     Forwards_CallP("CurrencyCreated", iCurrency);
@@ -115,15 +186,17 @@ Currency_Format(const T_Currency:iCurrency, const Float:fAmount, sOut[], const i
     static Currency[S_Currency];
     Currency_GetById(iCurrency, Currency);
 
+    new Float:fRoundedAmount = Currency_NormalizeAmount(Currency, fAmount);
+
     static sFormatOverride[MWALLET_CURRENCY_MAX_FORMAT_LEN];
     if (
         g_tFormatOverrides != Invalid_Trie
         && TrieGetString(g_tFormatOverrides, Currency[Currency_Name], sFormatOverride, charsmax(sFormatOverride))
     ) {
-        return formatex(sOut, iOutLen, sFormatOverride, fAmount);
+        return formatex(sOut, iOutLen, sFormatOverride, fRoundedAmount);
     }
     
-    return formatex(sOut, iOutLen, Currency[Currency_FormatRule], fAmount);
+    return formatex(sOut, iOutLen, Currency[Currency_FormatRule], fRoundedAmount);
 }
 
 Currency_PutFormatOverride(const sCurrencyName[], const sFormat[]) {
@@ -140,14 +213,16 @@ Float:Currency_OpGet(const T_Currency:iCurrency, const UserId) {
 
     Currency__CallOrError(Currency, Currency_OnGet, [UserId]);
 
-    return Events_GetReturnedValue();
+    new Float:fAmount = Float:Events_GetReturnedValue();
+    return Currency_NormalizeAmount(Currency, fAmount);
 }
 
 bool:Currency_OpSet(const T_Currency:iCurrency, const UserId, const Float:fAmount) {
     new Currency[S_Currency];
     Currency_GetById(iCurrency, Currency);
 
-    Currency__CallOrError(Currency, Currency_OnSet, [UserId, fAmount]);
+    new Float:fRoundedAmount = Currency_NormalizeAmount(Currency, fAmount);
+    Currency__CallOrError(Currency, Currency_OnSet, [UserId, fRoundedAmount]);
 
     return Events_GetReturnedValue();
 }
@@ -156,8 +231,10 @@ bool:Currency_OpIsEnough(const T_Currency:iCurrency, const UserId, const Float:f
     new Currency[S_Currency];
     Currency_GetById(iCurrency, Currency);
 
-    Currency__CallOrDefault(Currency, Currency_OnIsEnough, [UserId, fAmount]) {
-        return Currency_OpGet(iCurrency, UserId) >= fAmount;
+    new Float:fRoundedAmount = Currency_NormalizeAmount(Currency, fAmount);
+
+    Currency__CallOrDefault(Currency, Currency_OnIsEnough, [UserId, fRoundedAmount]) {
+        return Currency_OpGet(iCurrency, UserId) >= fRoundedAmount;
     }
 
     return Events_GetReturnedValue();
@@ -167,11 +244,13 @@ bool:Currency_OpCredit(const T_Currency:iCurrency, const UserId, const Float:fAm
     new Currency[S_Currency]; 
     Currency_GetById(iCurrency, Currency);
 
-    Currency__CallOrDefault(Currency, Currency_OnCredit, [UserId, fAmount]) {
-        if (!Currency_OpIsEnough(iCurrency, UserId, fAmount)) {
+    new Float:fRoundedAmount = Currency_NormalizeAmount(Currency, fAmount);
+
+    Currency__CallOrDefault(Currency, Currency_OnCredit, [UserId, fRoundedAmount]) {
+        if (!Currency_OpIsEnough(iCurrency, UserId, fRoundedAmount)) {
             return false;
         } else {
-            return Currency_OpSet(iCurrency, UserId, Currency_OpGet(iCurrency, UserId) - fAmount);
+            return Currency_OpSet(iCurrency, UserId, Currency_OpGet(iCurrency, UserId) - fRoundedAmount);
         }
     }
 
@@ -182,8 +261,10 @@ bool:Currency_OpDebit(const T_Currency:iCurrency, const UserId, const Float:fAmo
     new Currency[S_Currency];
     Currency_GetById(iCurrency, Currency);
 
-    Currency__CallOrDefault(Currency, Currency_OnDebit, [UserId, fAmount]) {
-        return Currency_OpSet(iCurrency, UserId, Currency_OpGet(iCurrency, UserId) + fAmount);
+    new Float:fRoundedAmount = Currency_NormalizeAmount(Currency, fAmount);
+
+    Currency__CallOrDefault(Currency, Currency_OnDebit, [UserId, fRoundedAmount]) {
+        return Currency_OpSet(iCurrency, UserId, Currency_OpGet(iCurrency, UserId) + fRoundedAmount);
     }
 
     return Events_GetReturnedValue();

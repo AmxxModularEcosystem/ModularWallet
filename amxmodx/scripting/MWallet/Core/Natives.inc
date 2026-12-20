@@ -55,6 +55,7 @@ public plugin_natives() {
     Natives_Reg("Currency_GetName");
     Natives_Reg("Currency_Format");
     Natives_Reg("Currency_OverrideFormat");
+    Natives_Reg("Currency_SetRounding");
 
     Natives_Reg("Currency_Get");
     Natives_Reg("Currency_Set");
@@ -155,6 +156,19 @@ Array:@_Currency_All() {
     get_string(Arg_sFormat, sFormat, charsmax(sFormat));
 
     return Currency_PutFormatOverride(sCurrencyName, sFormat);
+}
+
+@_Currency_SetRounding() {
+    enum {Arg_iCurrency = 1, Arg_iPrecision, Arg_iRoundingMethod}
+
+    ValidateCurrenciesInited(false);
+    ValidateCurrencyParam(Arg_iCurrency, false);
+
+    new T_Currency:iCurrency = T_Currency:get_param(Arg_iCurrency);
+    new iPrecision = get_param(Arg_iPrecision);
+    new floatround_method:iRoundingMethod = floatround_method:get_param(Arg_iRoundingMethod);
+
+    return Currency_SetRounding(iCurrency, iPrecision, iRoundingMethod);
 }
 
 T_Currency:@_Currency_Find() {
